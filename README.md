@@ -102,8 +102,8 @@ restrict,command="/usr/local/bin/compose-deploy ssh" ssh-ed25519 AAAA... compose
    ```
 
    Trigger it either on every `push` plus `delete`, or (fewer CI minutes) on `push` to `main` plus
-   `pull_request` (`opened`, `synchronize`, `reopened`, `closed`). See
-   [triggers](docs/reference.md#triggers) for the details of pull requests.
+   `pull_request` (`opened`, `synchronize`, `reopened`, `closed`). To deploy only pull requests with a
+   label, set `preview_label`. See [triggers](docs/reference.md#triggers) for the details.
 3. **Set the variables and secret:**
 
    ```bash

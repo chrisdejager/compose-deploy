@@ -9,6 +9,7 @@ on:
   # Or a preview only for pull requests (fewer CI minutes): replace push and delete with
   #   push: { branches: [main] }
   #   pull_request: { types: [opened, synchronize, reopened, closed] }   # closed -> preview removed
+  # Or a preview only for pull requests with a label: docs/reference.md, Triggers
 
 jobs:
   build:
