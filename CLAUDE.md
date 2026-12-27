@@ -103,6 +103,14 @@ pulls the images and starts them with Docker Compose. Hard requirements from the
   the merge commit, which the pull request does not show), and `closed` removes like `delete`.
   Callers that want fewer CI minutes trigger on `main` + pull requests instead of every push.
   Fork pull requests are skipped in the job's `if`: they get no secrets.
+- **A preview on request is a label on the pull request** (`preview_label`, optional): it shows on the
+  pull request which ones run, works from a phone, and has an off switch. A `workflow_dispatch` has
+  neither; a `/preview` comment needs its own permission check. The reason: ten stacked pull requests,
+  each with its whole stack, ran a 2 GB server out of memory (2026-12-27). The conditions look only at
+  the labels the pull request has *now*, not at which label the event was about. So adding or removing
+  an unrelated label deploys the same commit again, which matters: with `cancel-in-progress` that
+  event has just cancelled the running deploy. It is called `preview_label` because "label" already
+  means an environment's hostname here.
 - **Earlier versions built images in the reusable workflow** (GHCR push, jq to extract `build:`
   sections). That was removed on purpose: building is the app's job. Don't add it back.
 

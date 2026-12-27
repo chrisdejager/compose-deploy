@@ -9,6 +9,28 @@ Setup is in the [README](../README.md); this page has the details.
   `reopened`, `closed`). The workflow deploys the head branch at its head commit, not GitHub's
   merge commit, so build the images for `github.event.pull_request.head.sha`. Closing the pull
   request removes the preview.
+- **Only pull requests with a label:** a preview on request, for a small server or to save CI
+  minutes. Adding the label deploys the pull request, a push to it updates the preview, and taking
+  the label off or closing the pull request removes it. Three things in the app's workflow:
+
+  ```yaml
+  on:
+    push: { branches: [main] }
+    pull_request: { types: [labeled, unlabeled, synchronize, reopened, closed] }
+
+  jobs:
+    build:
+      if: >-
+        github.event_name != 'pull_request' || (github.event.action != 'closed' &&
+        contains(github.event.pull_request.labels.*.name, 'preview'))
+    deploy:
+      with:
+        preview_label: preview
+  ```
+
+  Create the label once: `gh label create preview -R owner/app`. For a pull request GitHub runs the
+  workflow of that branch merged with its base, so one that is already open follows this only once the
+  change is in one of the two.
 - A pull request from a fork gets no secrets and is skipped.
 - GitHub runs no `pull_request` workflows while a pull request has a merge conflict: its preview
   is not updated until the conflict is resolved, and one closed in that state is left for `prune`.
@@ -135,4 +157,5 @@ certificate, install `compose-deploy nginx-config` again and reload nginx.
 - **Stale socket:** after a hard crash a leftover socket keeps that instance's nginx from starting.
   Every deploy removes it, so pushing again fixes it.
 - **Small servers:** every instance runs its whole stack, healthchecks included. Check often only
-  while starting (`start_interval`, with a long `interval`), and let `prune` clean up forgotten previews.
+  while starting (`start_interval`, with a long `interval`), let `prune` clean up forgotten previews, and
+  consider previews [on request](#triggers) only.

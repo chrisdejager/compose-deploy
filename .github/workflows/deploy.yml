@@ -10,6 +10,8 @@
 #            so the caller must build the images for that commit too.
 # On delete, or pull_request closed: compose-deploy remove <repo> <branch>
 #            (an environment is kept)
+# With preview_label (needs the types labeled and unlabeled in the caller): only a pull request with
+#            that label is deployed; taking the label off removes its preview.
 # A pull request from a fork is skipped: it gets no secrets, so it cannot deploy.
 name: compose-deploy
 
@@ -24,6 +26,10 @@ on:
         description: "Server host key line(s), from: ssh-keyscan -t ed25519 <host>"
         type: string
         required: true
+      preview_label:
+        description: "Deploy a pull request only while it has this label. Empty: every pull request"
+        type: string
+        default: ''
     secrets:
       ssh_key:
         description: Private key whose public key has command="compose-deploy ssh" on the server
@@ -34,7 +40,10 @@ jobs:
     runs-on: ubuntu-latest
     if: >-
       (github.event_name != 'delete' || github.event.ref_type == 'branch') &&
-      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
+      (github.event_name != 'pull_request' || inputs.preview_label == '' ||
+      github.event.action == 'closed' || github.event.action == 'unlabeled' ||
+      contains(github.event.pull_request.labels.*.name, inputs.preview_label))
     # By branch name; head_ref is only set on pull_request, and on delete github.ref is the default branch.
     concurrency:
       group: compose-deploy-${{ github.repository }}-${{ github.event_name == 'delete' && github.event.ref || github.head_ref || github.ref_name }}
@@ -43,7 +52,12 @@ jobs:
       REPO: ${{ github.event.repository.name }}
       BRANCH: ${{ github.event_name == 'delete' && github.event.ref || github.head_ref || github.ref_name }}
       SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-      REMOVE: ${{ github.event_name == 'delete' || (github.event_name == 'pull_request' && github.event.action == 'closed') }}
+      # Another label taken off while preview_label is still on: not a remove but a deploy.
+      REMOVE: >-
+        ${{ github.event_name == 'delete' ||
+        (github.event_name == 'pull_request' && (github.event.action == 'closed' ||
+        (github.event.action == 'unlabeled' && inputs.preview_label != '' &&
+        !contains(github.event.pull_request.labels.*.name, inputs.preview_label)))) }}
       HOST: ${{ inputs.ssh_host }}
     steps:
       - name: Set up SSH
