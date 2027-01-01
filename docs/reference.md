@@ -153,6 +153,10 @@ certificate, install `compose-deploy nginx-config` again and reload nginx.
   reloads by itself. Services the web service doesn't depend on, like a queue worker, are stopped
   before that, while the site still works, and get their full `stop_grace_period` to finish.
   `depends_on` tells which is which, so declare it: nginx on php, php on the database.
+- **Your own "being updated" page:** put it in the web service's image as
+  `/usr/share/nginx/html/updating.html`. Each deploy copies it from the running container just before
+  that stops, so a new page shows from the next deploy on. The app is down at that moment: make it one
+  file, with CSS and images inline, and `<meta http-equiv="refresh" content="5">` to reload.
 - **Changed files in `${DEPLOY_CONFIG}`** that a service mounts don't count as a change; for an
   otherwise unchanged service, restart it: `docker compose -p my-app--main restart db`.
 - **Data:** volumes survive redeploys; only `remove` and `prune` delete them (an environment's only

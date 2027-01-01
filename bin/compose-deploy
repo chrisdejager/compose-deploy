@@ -36,6 +36,7 @@ DEPLOY_KEEP_DUMPS=${DEPLOY_KEEP_DUMPS:-14}                    # newest dumps kep
 
 COMPOSE_FILE=compose.deploy.yml
 DUMP_SERVICE=dump    # the service (in a profile of the same name) whose stdout is the dump
+UPDATING_PAGE=/usr/share/nginx/html/updating.html    # optional, in the web container
 
 die() { echo "compose-deploy: $*" >&2; exit 1; }
 
@@ -236,6 +237,32 @@ web_services() { # <instance>
         | awk '/^[^ ]/ { s = ($1 == "services:") } s && /^  [^ ]/ { gsub(/[ ":]/, ""); print }'
 }
 
+# The page for a site that is down, on one line for nginx's 'return' (no single quotes or $).
+down_page() { # <title> <text> [<extra head>]
+    printf '%s' '<!doctype html><html lang="en"><head><meta charset="utf-8">' \
+        '<meta name="viewport" content="width=device-width"><meta name="color-scheme" content="light dark">' \
+        "${3:-}<title>$1</title>" \
+        '<style>body{font:1rem/1.5 system-ui,sans-serif;display:grid;place-content:center;min-height:90vh;' \
+        'margin:0;padding:1rem;text-align:center}h1{font-size:1.5rem;margin:0}</style></head>' \
+        "<body><h1>$1</h1><p>$2</p></body></html>"
+}
+
+# The page that the host nginx shows as long as this file exists: the app's own page, copied
+# from the web container that is about to stop, or else a default one.
+write_updating_page() { # <instance>
+    local file=$DEPLOY_ROOT/$1/.updating.html id
+    rm -rf "$file.new"
+    id=$(dc "$1" ps -aq "$DEPLOY_WEB_SERVICE" | head -n 1) || true
+    [[ -n $id ]] && docker cp -qL "$id:$UPDATING_PAGE" "$file.new" 2>/dev/null || true
+    if [[ ! -f $file.new || ! -s $file.new ]]; then
+        rm -rf "$file.new"
+        down_page "Being updated" "A new version is starting. This page reloads by itself." \
+            '<meta http-equiv="refresh" content="5">' >"$file.new"
+    fi
+    chmod 644 "$file.new"
+    mv -f "$file.new" "$file"
+}
+
 cmd_deploy() {
     [[ $# -eq 2 || $# -eq 3 ]] || die "usage: compose-deploy deploy <repo> <branch> [<sha>]   (tar.gz on stdin)"
     [[ -z ${3:-} || $3 =~ ^[0-9a-f]{7,40}$ ]] || die "invalid commit sha: $3"
@@ -308,10 +335,10 @@ cmd_deploy() {
         docker stop "${background[@]}" >/dev/null && docker rm -v "${background[@]}" >/dev/null || true
     fi
 
-    # From here the site is down and the host nginx shows its "being updated" page.
+    # From here the site is down and the host nginx shows the "being updated" page.
     # shellcheck disable=SC2064  # expand now: $dir is local
-    trap "rm -f '$dir/.deploying'" EXIT
-    touch "$dir/.deploying"
+    trap "rm -rf '$dir/.updating.html' '$dir/.updating.html.new'" EXIT
+    write_updating_page "$name"
     # Remove instead of letting 'up' recreate: that would keep the old version's files in
     # anonymous volumes. The web container always goes: it must start with a fresh socket.
     dc "$name" rm --stop --force --volumes "${replace[@]}" || true
@@ -414,16 +441,6 @@ cmd_dump() {
     echo "$file"
 }
 
-# The page for a site that is down, on one line for nginx's 'return' (no single quotes or $).
-down_page() { # <title> <text> [<extra head>]
-    printf '%s' '<!doctype html><html lang="en"><head><meta charset="utf-8">' \
-        '<meta name="viewport" content="width=device-width"><meta name="color-scheme" content="light dark">' \
-        "${3:-}<title>$1</title>" \
-        '<style>body{font:1rem/1.5 system-ui,sans-serif;display:grid;place-content:center;min-height:90vh;' \
-        'margin:0;padding:1rem;text-align:center}h1{font-size:1.5rem;margin:0}</style></head>' \
-        "<body><h1>$1</h1><p>$2</p></body></html>"
-}
-
 cmd_nginx_config() {
     [[ -n ${DEPLOY_SSL_CERT:-} && -n ${DEPLOY_SSL_KEY:-} ]] || die "set DEPLOY_SSL_CERT and DEPLOY_SSL_KEY"
     local re=${DEPLOY_PREVIEW_HOST//./\\.} env_re names_any names
@@ -488,16 +505,26 @@ server {
         proxy_read_timeout 300s;
     }
 
+    recursive_error_pages on;    # @deploy_down has an error_page of its own
     error_page 502 = @deploy_down;
     location @deploy_down {
+        # During a deploy: the instance's "being updated" page. Through error_page, because
+        # that also answers a POST.
+        error_page 503 /.deploy-updating;
+        if (-f $DEPLOY_ROOT/\$deploy_instance/.updating.html) {
+            return 503;
+        }
         default_type text/html;
         add_header Cache-Control no-store always;
-        if (-f $DEPLOY_ROOT/\$deploy_instance/.deploying) {
-            add_header Cache-Control no-store always;
-            add_header Retry-After 5 always;
-            return 503 '$(down_page "Being updated" "A new version is starting. This page reloads by itself." '<meta http-equiv="refresh" content="5">')';
-        }
         return 502 '$(down_page "Not running" "This site is not running, or still starting.")';
+    }
+    location = /.deploy-updating {
+        internal;
+        alias $DEPLOY_ROOT/\$deploy_instance/.updating.html;
+        types { }
+        default_type "text/html; charset=utf-8";
+        add_header Cache-Control no-store always;
+        add_header Retry-After 5 always;
     }
 }
 EOF

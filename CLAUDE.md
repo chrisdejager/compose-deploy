@@ -72,8 +72,11 @@ pulls the images and starts them with Docker Compose. Hard requirements from the
 - **Outdated containers are removed, not recreated by `up`:** recreating keeps anonymous volumes with
   the old version's files, and `--renew-anon-volumes` recreates every container, the database included.
   The web container is always replaced, for a fresh socket.
-- **"Being updated" page:** `deploy` keeps a file `.deploying` in the instance while the site is down; the
-  host nginx checks it per request, only after a 502, so again no reload. Status 503 with `Retry-After`.
+- **"Being updated" page:** `deploy` keeps a file `.updating.html` in the instance while the site is
+  down; the host nginx checks it per request, only after a 502, so again no reload. Status 503 with
+  `Retry-After`. The file is the app's own `/usr/share/nginx/html/updating.html`, copied with `docker cp`
+  from the web container before it goes, or a default. From the container, so the page belongs to the
+  app and the workflow still sends only `compose.deploy.yml`.
 - **Deleting goes through a container** (`rootrm`), because containers write root-owned files.
 - **SSH key is restricted** with `restrict,command="/usr/local/bin/compose-deploy ssh"`. `cmd_ssh`
   splits `SSH_ORIGINAL_COMMAND` with globbing off and only allows `deploy` and `remove <repo> <branch>`.
@@ -163,7 +166,7 @@ There is no test suite yet. What was used during development:
 - **Downtime, with real containers** (Docker and nginx in a cloud session): deploy twice behind the
   host config while polling with curl, with a worker that takes 15s to stop. Was 20.7s, now 3.3s.
   Cases worth keeping: db keeps its container ID, same sha again, moved tag, dropped service, failing
-  `up` leaves no `.deploying`.
+  `up` leaves no `.updating.html`; the app's own page, also for a POST and behind an `htpasswd`.
 - **ShellCheck:** `docker run --rm -v "$PWD:/mnt:ro" koalaman/shellcheck:stable /mnt/bin/compose-deploy`.
 - Not tested yet: a real run on GitHub Actions and real containers on a server.
 
