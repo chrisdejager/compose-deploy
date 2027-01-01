@@ -147,6 +147,18 @@ certificate, install `compose-deploy nginx-config` again and reload nginx.
 - **Names:** `My_App` and `feature/Login` give `my-app--feature-login`. Names over the DNS limit
   of 63 characters are shortened with a hash.
 - **Pull before stop:** if pulling the new images fails, the old version keeps running.
+- **Downtime:** a deploy replaces only the services whose image or settings changed, so a database
+  normally keeps running. The site is down while the web service and what it depends on are replaced
+  and started (migrations in an entrypoint included); visitors see a "being updated" page that
+  reloads by itself. Services the web service doesn't depend on, like a queue worker, are stopped
+  before that, while the site still works, and get their full `stop_grace_period` to finish.
+  `depends_on` tells which is which, so declare it: nginx on php, php on the database.
+- **Your own "being updated" page:** put it in the web service's image as
+  `/usr/share/nginx/html/updating.html`. Each deploy copies it from the running container just before
+  that stops, so a new page shows from the next deploy on. The app is down at that moment: make it one
+  file, with CSS and images inline, and `<meta http-equiv="refresh" content="5">` to reload.
+- **Changed files in `${DEPLOY_CONFIG}`** that a service mounts don't count as a change; for an
+  otherwise unchanged service, restart it: `docker compose -p my-app--main restart db`.
 - **Data:** volumes survive redeploys; only `remove` and `prune` delete them (an environment's only
   `remove <repo> <branch>`).
 - **Images:** old images are removed from the server on redeploy and remove, not from your registry
