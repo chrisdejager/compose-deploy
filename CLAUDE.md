@@ -177,6 +177,14 @@ There is no test suite yet. What was used during development:
   per-branch `.env.<branch>`, a ShellCheck/CI workflow for this repo, automated tests
   for the nginx and compose checks above.
 
+## Releasing
+
+`v2` is a moving tag: the workflow of every app (`@v2`) and the server's `curl` follow it, and merging
+to `main` alone releases nothing. After a merge: `git fetch origin main`,
+`git tag -fa v2 -m v2 origin/main`, `git push -f origin v2`. The workflow is live at once, the script
+only after the server is updated (README, *Updating*), so a change to both must work with the old
+script too. A change that breaks existing callers or servers gets a new major tag.
+
 ## Conventions
 
 - Everything in the repo is in English.
