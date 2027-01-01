@@ -61,7 +61,19 @@ pulls the images and starts them with Docker Compose. Hard requirements from the
   `DEPLOY_NAME`, `DEPLOY_REPO`, `DEPLOY_BRANCH`. Server settings also use the `DEPLOY_`
   prefix but are not exported, so they don't reach compose.
 - **Deploy order:** extract to `src.new`, validate, pull all images while the old version still
-  runs (a failed pull changes nothing), then `down` (volumes kept), swap, `up --no-build --pull never`.
+  runs (a failed pull changes nothing), swap `src`, then replace only outdated containers and
+  `up --no-build --pull never`. There is no `down`: it stopped the database too, and with it the site
+  was down for as long as the slowest service took to stop (flowkey's worker: `stop_grace_period: 120s`).
+- **Outdated background services stop first, while the site still works.** `up` alone also waits for
+  them with the site down. "Background" is what `docker compose config <web>` (the web service plus
+  its dependencies) leaves out. They stop before the new version starts, so an old worker never runs
+  against migrated data. "Outdated" compares the `config-hash` label of the running containers with
+  `config --hash '*'`, plus the image ID for tags that moved.
+- **Outdated containers are removed, not recreated by `up`:** recreating keeps anonymous volumes with
+  the old version's files, and `--renew-anon-volumes` recreates every container, the database included.
+  The web container is always replaced, for a fresh socket.
+- **"Being updated" page:** `deploy` keeps a file `.deploying` in the instance while the site is down; the
+  host nginx checks it per request, only after a 502, so again no reload. Status 503 with `Retry-After`.
 - **Deleting goes through a container** (`rootrm`), because containers write root-owned files.
 - **SSH key is restricted** with `restrict,command="/usr/local/bin/compose-deploy ssh"`. `cmd_ssh`
   splits `SSH_ORIGINAL_COMMAND` with globbing off and only allows `deploy` and `remove <repo> <branch>`.
@@ -92,7 +104,7 @@ pulls the images and starts them with Docker Compose. Hard requirements from the
 - **Dump before every deploy of an environment**, database-agnostic and defined by the app: a
   service `dump` in `compose.deploy.yml`, in profile `dump` so `up` ignores it; its stdout is the
   dump (`run --rm -T --no-deps dump`, with the running version's compose file). It runs after the
-  pull and before `down`; a failed or empty dump stops the deploy before anything stops. Nothing
+  pull and before anything stops; a failed or empty dump stops the deploy before anything stops. Nothing
   running (or no `dump` service): deploy without a dump, with a note, so a crashed environment can
   still be fixed by a push. Dumps are named `<UTC time>-<old sha>.dump` so they sort by time;
   `DEPLOY_KEEP_DUMPS` kept. v1 had a one-line `$CONFIG_DIR/<repo>/dump` file of compose arguments
@@ -143,11 +155,15 @@ There is no test suite yet. What was used during development:
   `write_override` and inspect `dc <name> config --format json` with jq (no build/ports left,
   socket mounts present, `${DEPLOY_SHA}` and `.env` values interpolated). This needs no Docker daemon.
 - **Script logic** (deploy, dump, environments, prune, remove): a stub `docker` on `PATH` that logs
-  its calls, fakes `compose config/ps/exec/up/down` and does the helper container's `rm` itself;
+  its calls, fakes `compose config/ps/exec/up/rm`, `ps` and `inspect` and does the helper container's `rm` itself;
   settings in a scratch `DEPLOY_SETTINGS` with every directory in a temp dir. Let the stub's `up` bind
   the socket (`cd` into `sock/` first: AF_UNIX paths max out at 108 chars), or each deploy waits 30s.
-  Cases worth keeping: dump before `down`, failing/empty dump and failing `ps` stop the deploy,
+  Cases worth keeping: dump before anything stops, failing/empty dump and failing `ps` stop the deploy,
   rotation, prune/remove/CI remove keep an environment, `Main` vs `main`, an empty branch slug.
+- **Downtime, with real containers** (Docker and nginx in a cloud session): deploy twice behind the
+  host config while polling with curl, with a worker that takes 15s to stop. Was 20.7s, now 3.3s.
+  Cases worth keeping: db keeps its container ID, same sha again, moved tag, dropped service, failing
+  `up` leaves no `.deploying`.
 - **ShellCheck:** `docker run --rm -v "$PWD:/mnt:ro" koalaman/shellcheck:stable /mnt/bin/compose-deploy`.
 - Not tested yet: a real run on GitHub Actions and real containers on a server.
 
