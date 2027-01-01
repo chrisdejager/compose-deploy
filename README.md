@@ -62,7 +62,7 @@ sudo nginx -t && sudo systemctl reload nginx
 echo '0 4 * * * deploy /usr/local/bin/compose-deploy prune 14' | sudo tee /etc/cron.d/compose-deploy-prune
 ```
 
-To update, run the first `curl` line again. Check two things:
+Check two things:
 
 - nginx (`www-data`) can enter `$DEPLOY_ROOT` and its parent directories.
 - **A wildcard `server_name` (`*.example.com`) always wins over a regex.** If one covers your
@@ -79,6 +79,27 @@ Add the public key to `~deploy/.ssh/authorized_keys`:
 ```
 restrict,command="/usr/local/bin/compose-deploy ssh" ssh-ed25519 AAAA... compose-deploy
 ```
+
+### Updating
+
+Update the server before you deploy an app that needs the new version. No app has to be stopped or
+deployed again.
+
+```bash
+# 1. The script: the same lines as in the setup
+URL=https://raw.githubusercontent.com/OWNER/compose-deploy/v2
+sudo curl -fsSL -o /usr/local/bin/compose-deploy "$URL/bin/compose-deploy" && sudo chmod 755 /usr/local/bin/compose-deploy
+
+# 2. Did the nginx config change? No output: done
+compose-deploy nginx-config | diff /etc/nginx/sites-enabled/compose-deploy.conf -
+
+# 3. Only if it did (put changes of your own back in first)
+compose-deploy nginx-config | sudo tee /etc/nginx/sites-enabled/compose-deploy.conf
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+GitHub may serve the previous file for a few minutes after a release. To be sure, use a commit SHA
+instead of `v2` in the URL.
 
 ## App setup
 
